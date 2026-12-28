@@ -36,13 +36,15 @@
     }
     h1 { margin: 0; font-size: 18px; font-weight: 600; }
     .actions { display: flex; flex-wrap: wrap; gap: 8px; }
-    button, select, input, textarea {
+    button, select, input, textarea, a.btn-link {
       font: inherit;
       color: var(--text);
       background: var(--bg);
       border: 1px solid var(--border);
       border-radius: 6px;
       padding: 8px 12px;
+      text-decoration: none;
+      display: inline-block;
     }
     button { cursor: pointer; }
     button.primary { background: var(--text); color: var(--bg); border-color: var(--text); }
@@ -359,6 +361,11 @@
         return;
       }
       panel.classList.add("active");
+      const code = encodeURIComponent(currentLookupBook.isbn);
+      const booksComUrl = `https://search.books.com.tw/search/query/key/${code}/cat/all`;
+      const esliteUrl = `https://www.eslite.com/Search?keyword=${code}`;
+      const googleUrl = `https://www.google.com/search?q=${code}`;
+
       if (currentLookupBook.loading) {
         box.innerHTML = `<div class="meta">正在查詢 ISBN ${escapeHtml(currentLookupBook.isbn)} 書目資料...</div>`;
         return;
@@ -366,9 +373,12 @@
       if (!currentLookupBook.title) {
         box.innerHTML = `
           <div class="title">查無 ISBN ${escapeHtml(currentLookupBook.isbn)} 的線上書目</div>
-          <div class="meta">可改用手動補齊書名後加入書櫃。</div>
+          <div class="meta">Google Books 與 Open Library 未收錄此編號，可先到博客來或誠品確認書名後填表加入。</div>
           <div class="lookup-actions">
-            <button type="button" onclick="openLookupInForm()">填表新增</button>
+            <button type="button" class="primary" onclick="openLookupInForm()">填表新增</button>
+            <a class="btn-link" href="${booksComUrl}" target="_blank" rel="noopener">在博客來搜尋</a>
+            <a class="btn-link" href="${esliteUrl}" target="_blank" rel="noopener">在誠品搜尋</a>
+            <a class="btn-link" href="${googleUrl}" target="_blank" rel="noopener">Google 搜尋</a>
             <button type="button" onclick="clearLookup()">關閉</button>
           </div>
         `;
@@ -387,6 +397,8 @@
         <div class="lookup-actions">
           <button type="button" class="primary" onclick="quickAddLookup()">${exists ? "已在書櫃（仍可再加一筆）" : "一鍵加入書櫃"}</button>
           <button type="button" onclick="openLookupInForm()">調整後加入</button>
+          <a class="btn-link" href="${booksComUrl}" target="_blank" rel="noopener">博客來核對</a>
+          <a class="btn-link" href="${esliteUrl}" target="_blank" rel="noopener">誠品核對</a>
           <button type="button" onclick="clearLookup()">關閉</button>
         </div>
       `;
