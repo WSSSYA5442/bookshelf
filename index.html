@@ -1,0 +1,625 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BookShelf — 共享藏書閣</title>
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <style>
+    :root {
+      --bg: #ffffff;
+      --text: #18181b;
+      --muted: #71717a;
+      --border: #e4e4e7;
+      --surface: #fafafa;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans TC", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    header {
+      position: sticky;
+      top: 0;
+      background: var(--bg);
+      border-bottom: 1px solid var(--border);
+      padding: 14px 20px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+      justify-content: space-between;
+      z-index: 10;
+    }
+    h1 { margin: 0; font-size: 18px; font-weight: 600; }
+    .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+    button, select, input, textarea {
+      font: inherit;
+      color: var(--text);
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 8px 12px;
+    }
+    button { cursor: pointer; }
+    button.primary { background: var(--text); color: var(--bg); border-color: var(--text); }
+    main { max-width: 960px; margin: 0 auto; padding: 20px; }
+    .toolbar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+    .toolbar input { flex: 1; min-width: 200px; }
+    .lookup-panel {
+      border: 1px solid var(--text);
+      border-radius: 8px;
+      padding: 14px;
+      margin-bottom: 16px;
+      background: var(--surface);
+      display: none;
+    }
+    .lookup-panel.active { display: block; }
+    .lookup-row { display: flex; gap: 12px; align-items: flex-start; flex-wrap: wrap; }
+    .lookup-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+      gap: 12px;
+    }
+    .card {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .card-top { display: flex; gap: 12px; }
+    .cover {
+      width: 56px;
+      height: 80px;
+      object-fit: cover;
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      background: var(--surface);
+      flex-shrink: 0;
+    }
+    .title { font-weight: 600; font-size: 15px; }
+    .meta { color: var(--muted); font-size: 13px; }
+    .controls { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+    .controls select { padding: 6px; font-size: 12px; }
+    .note { font-size: 13px; color: var(--muted); white-space: pre-wrap; }
+    .card-actions { display: flex; gap: 12px; font-size: 13px; }
+    .link-btn {
+      background: none;
+      border: none;
+      padding: 0;
+      color: var(--muted);
+      text-decoration: underline;
+    }
+    dialog {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 20px;
+      max-width: 480px;
+      width: calc(100% - 32px);
+    }
+    dialog::backdrop { background: rgba(0, 0, 0, 0.35); }
+    .form-row { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; }
+    .form-row label { font-size: 13px; color: var(--muted); }
+    .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+    #reader { width: 100%; margin-bottom: 10px; }
+    .sync-bar { font-size: 12px; color: var(--muted); margin-bottom: 12px; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>BookShelf</h1>
+    <div class="actions">
+      <button class="primary" id="btnScan">掃描條碼</button>
+      <button id="btnManual">手動新增</button>
+      <button id="btnSyncConfig">同步設定</button>
+    </div>
+  </header>
+
+  <main>
+    <div class="sync-bar" id="syncStatus">同步模式：本機儲存（至「同步設定」填入共用 JSONBin 端點可多人即時同步）</div>
+    <div class="toolbar">
+      <input id="searchInput" type="search" placeholder="搜尋書名、作者、出版社或輸入 10/13 碼 ISBN 自動查詢" />
+      <button id="btnSearchLookup" type="button">查 ISBN</button>
+      <select id="filterCategory">
+        <option value="">所有類別</option>
+        <option value="文學小說">文學小說</option>
+        <option value="商業理財">商業理財</option>
+        <option value="科技電腦">科技電腦</option>
+        <option value="心理勵志">心理勵志</option>
+        <option value="生活旅遊">生活旅遊</option>
+        <option value="語言學習">語言學習</option>
+        <option value="其他">其他</option>
+      </select>
+      <select id="filterFormat">
+        <option value="">實體/電子書</option>
+        <option value="實體書">實體書</option>
+        <option value="電子書">電子書</option>
+      </select>
+      <select id="filterStatus">
+        <option value="">留存/放棄</option>
+        <option value="留存">留存</option>
+        <option value="放棄">放棄</option>
+      </select>
+    </div>
+
+    <section class="lookup-panel" id="lookupPanel" aria-live="polite">
+      <div id="lookupContent"></div>
+    </section>
+
+    <div class="grid" id="bookList"></div>
+  </main>
+
+  <dialog id="scanDialog">
+    <h3>掃描 ISBN 條碼</h3>
+    <div id="reader"></div>
+    <div class="form-row">
+      <label for="manualIsbn">或手動輸入 ISBN</label>
+      <input id="manualIsbn" type="text" placeholder="例如 978986..." />
+    </div>
+    <div class="dialog-actions">
+      <button id="btnLookupIsbn" class="primary">查詢書目</button>
+      <button id="btnScanToManual">改為手動新增</button>
+      <button id="btnCloseScan">關閉</button>
+    </div>
+  </dialog>
+
+  <dialog id="editDialog">
+    <h3 id="editTitle">新增書籍</h3>
+    <form id="bookForm">
+      <input type="hidden" id="bookId" />
+      <div class="form-row">
+        <label for="fTitle">書名 *</label>
+        <input id="fTitle" required />
+      </div>
+      <div class="form-row">
+        <label for="fAuthor">作者</label>
+        <input id="fAuthor" />
+      </div>
+      <div class="form-row">
+        <label for="fPublisher">出版社</label>
+        <input id="fPublisher" />
+      </div>
+      <div class="form-row">
+        <label for="fIsbn">ISBN（無 ISBN 可留空）</label>
+        <input id="fIsbn" placeholder="留空將標記為無 ISBN" />
+      </div>
+      <div class="form-row">
+        <label for="fCategory">類別</label>
+        <select id="fCategory">
+          <option value="文學小說">文學小說</option>
+          <option value="商業理財">商業理財</option>
+          <option value="科技電腦">科技電腦</option>
+          <option value="心理勵志">心理勵志</option>
+          <option value="生活旅遊">生活旅遊</option>
+          <option value="語言學習">語言學習</option>
+          <option value="其他">其他</option>
+        </select>
+      </div>
+      <div class="form-row">
+        <label for="fFormat">形式</label>
+        <select id="fFormat">
+          <option value="實體書">實體書</option>
+          <option value="電子書">電子書</option>
+        </select>
+      </div>
+      <div class="form-row">
+        <label for="fStatus">狀態</label>
+        <select id="fStatus">
+          <option value="留存">留存</option>
+          <option value="放棄">放棄</option>
+        </select>
+      </div>
+      <div class="form-row">
+        <label for="fCover">封面圖片網址（選填）</label>
+        <input id="fCover" type="url" placeholder="https://..." />
+      </div>
+      <div class="form-row">
+        <label for="fNote">備註</label>
+        <textarea id="fNote" rows="2"></textarea>
+      </div>
+      <div class="dialog-actions">
+        <button type="submit" class="primary">儲存</button>
+        <button type="button" id="btnCancelEdit">取消</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="syncDialog">
+    <h3>共用同步端點設定</h3>
+    <div class="form-row">
+      <label for="syncUrl">JSONBin 紀錄網址（例如 https://api.jsonbin.io/v3/b/你的BinID）</label>
+      <input id="syncUrl" type="url" placeholder="https://api.jsonbin.io/v3/b/..." />
+    </div>
+    <div class="form-row">
+      <label for="syncKey">X-Master-Key（選填，視服務設定）</label>
+      <input id="syncKey" type="password" />
+    </div>
+    <div class="dialog-actions">
+      <button id="btnSaveSync" class="primary">儲存並同步</button>
+      <button id="btnCloseSync">關閉</button>
+    </div>
+  </dialog>
+
+  <script>
+    const STORAGE_KEY = "bookshelf_items_v1";
+    const SYNC_KEY = "bookshelf_sync_v1";
+    let books = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
+    let syncCfg = JSON.parse(localStorage.getItem(SYNC_KEY) || "{}");
+    let scanner = null;
+    let lookupTimer = null;
+    let lastLookupIsbn = "";
+    let currentLookupBook = null;
+
+    const $ = (id) => document.getElementById(id);
+    const EMPTY_COVER = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='56' height='80'%3E%3Crect width='56' height='80' fill='%23f4f4f5'/%3E%3C/svg%3E";
+
+    function normalizeIsbn(raw = "") {
+      const cleaned = raw.replace(/[^0-9X]/gi, "").toUpperCase();
+      return /^(978|979)?\d{9}[0-9X]$/.test(cleaned) ? cleaned : "";
+    }
+
+    function mapCategory(raw = "") {
+      const s = raw.toLowerCase();
+      if (s.includes("fiction") || s.includes("novel") || s.includes("文學")) return "文學小說";
+      if (s.includes("business") || s.includes("finance") || s.includes("商")) return "商業理財";
+      if (s.includes("computer") || s.includes("tech") || s.includes("程式")) return "科技電腦";
+      if (s.includes("psych") || s.includes("self-help") || s.includes("心理")) return "心理勵志";
+      if (s.includes("travel") || s.includes("旅遊")) return "生活旅遊";
+      if (s.includes("language") || s.includes("語言")) return "語言學習";
+      return "其他";
+    }
+
+    async function pullCloud() {
+      if (!syncCfg.url) return;
+      try {
+        const headers = syncCfg.key ? { "X-Master-Key": syncCfg.key } : {};
+        const res = await fetch(syncCfg.url + "/latest", { headers }).catch(() => fetch(syncCfg.url, { headers }));
+        if (!res.ok) return;
+        const data = await res.json();
+        const remote = data.record?.books || data.books;
+        if (Array.isArray(remote)) {
+          books = remote;
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(books));
+          render();
+          $("syncStatus").textContent = "同步模式：已連線雲端（" + new Date().toLocaleTimeString() + "）";
+        }
+      } catch (_) {}
+    }
+
+    async function pushCloud() {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(books));
+      if (!syncCfg.url) return;
+      try {
+        const headers = { "Content-Type": "application/json" };
+        if (syncCfg.key) headers["X-Master-Key"] = syncCfg.key;
+        await fetch(syncCfg.url, {
+          method: "PUT",
+          headers,
+          body: JSON.stringify({ books })
+        });
+        $("syncStatus").textContent = "同步模式：已推送至雲端（" + new Date().toLocaleTimeString() + "）";
+      } catch (_) {
+        $("syncStatus").textContent = "同步模式：雲端寫入失敗，已存本機";
+      }
+    }
+
+    async function fetchBookByIsbn(clean) {
+      let info = {
+        isbn: clean,
+        title: "",
+        author: "",
+        publisher: "",
+        category: "其他",
+        format: "實體書",
+        status: "留存",
+        cover: "",
+        note: ""
+      };
+      try {
+        const gRes = await fetch(`https://www.googleapis.com/books/v1/volumes?q=isbn:${clean}`);
+        const gData = await gRes.json();
+        const v = gData.items?.[0]?.volumeInfo;
+        if (v) {
+          info.title = v.title || "";
+          info.author = (v.authors || []).join(", ");
+          info.publisher = v.publisher || "";
+          info.category = mapCategory((v.categories || []).join(" "));
+          info.cover = v.imageLinks?.thumbnail?.replace("http://", "https://") || "";
+        }
+      } catch (_) {}
+      if (!info.title) {
+        try {
+          const oRes = await fetch(`https://openlibrary.org/api/books?bibkeys=ISBN:${clean}&jscmd=data&format=json`);
+          const oData = await oRes.json();
+          const d = oData["ISBN:" + clean];
+          if (d) {
+            info.title = d.title || "";
+            info.author = (d.authors || []).map((a) => a.name).join(", ");
+            info.publisher = (d.publishers || []).map((p) => p.name).join(", ");
+            info.category = mapCategory((d.subjects || []).map((s) => s.name).join(" "));
+            info.cover = d.cover?.medium || "";
+          }
+        } catch (_) {}
+      }
+      return info;
+    }
+
+    function renderLookupPanel() {
+      const panel = $("lookupPanel");
+      const box = $("lookupContent");
+      if (!currentLookupBook) {
+        panel.classList.remove("active");
+        box.innerHTML = "";
+        return;
+      }
+      panel.classList.add("active");
+      if (currentLookupBook.loading) {
+        box.innerHTML = `<div class="meta">正在查詢 ISBN ${escapeHtml(currentLookupBook.isbn)} 書目資料...</div>`;
+        return;
+      }
+      if (!currentLookupBook.title) {
+        box.innerHTML = `
+          <div class="title">查無 ISBN ${escapeHtml(currentLookupBook.isbn)} 的線上書目</div>
+          <div class="meta">可改用手動補齊書名後加入書櫃。</div>
+          <div class="lookup-actions">
+            <button type="button" onclick="openLookupInForm()">填表新增</button>
+            <button type="button" onclick="clearLookup()">關閉</button>
+          </div>
+        `;
+        return;
+      }
+      const exists = books.some((b) => b.isbn && b.isbn.replace(/[^0-9X]/gi, "").toUpperCase() === currentLookupBook.isbn);
+      box.innerHTML = `
+        <div class="lookup-row">
+          <img class="cover" src="${currentLookupBook.cover || EMPTY_COVER}" alt="" />
+          <div>
+            <div class="meta">線上查到書目（ISBN: ${escapeHtml(currentLookupBook.isbn)}）</div>
+            <div class="title">${escapeHtml(currentLookupBook.title)}</div>
+            <div class="meta">${escapeHtml([currentLookupBook.author, currentLookupBook.publisher, currentLookupBook.category].filter(Boolean).join(" / "))}</div>
+          </div>
+        </div>
+        <div class="lookup-actions">
+          <button type="button" class="primary" onclick="quickAddLookup()">${exists ? "已在書櫃（仍可再加一筆）" : "一鍵加入書櫃"}</button>
+          <button type="button" onclick="openLookupInForm()">調整後加入</button>
+          <button type="button" onclick="clearLookup()">關閉</button>
+        </div>
+      `;
+    }
+
+    window.quickAddLookup = () => {
+      if (!currentLookupBook || !currentLookupBook.title) return;
+      const record = {
+        id: crypto.randomUUID(),
+        title: currentLookupBook.title,
+        author: currentLookupBook.author || "",
+        publisher: currentLookupBook.publisher || "",
+        isbn: currentLookupBook.isbn || "",
+        category: currentLookupBook.category || "其他",
+        format: currentLookupBook.format || "實體書",
+        status: currentLookupBook.status || "留存",
+        cover: currentLookupBook.cover || "",
+        note: ""
+      };
+      books.unshift(record);
+      pushCloud();
+      render();
+      clearLookup();
+    };
+
+    window.openLookupInForm = () => {
+      if (!currentLookupBook) return;
+      const preset = { ...currentLookupBook };
+      clearLookup();
+      openEdit(null, preset);
+    };
+
+    window.clearLookup = () => {
+      currentLookupBook = null;
+      lastLookupIsbn = "";
+      renderLookupPanel();
+    };
+
+    async function triggerSearchLookup(force = false) {
+      const clean = normalizeIsbn($("searchInput").value);
+      if (!clean) {
+        if (force) clearLookup();
+        return;
+      }
+      if (!force && clean === lastLookupIsbn) return;
+      lastLookupIsbn = clean;
+      currentLookupBook = { isbn: clean, loading: true };
+      renderLookupPanel();
+      const info = await fetchBookByIsbn(clean);
+      if (normalizeIsbn($("searchInput").value) !== clean) return;
+      currentLookupBook = info;
+      renderLookupPanel();
+    }
+
+    function render() {
+      const q = $("searchInput").value.trim().toLowerCase();
+      const cat = $("filterCategory").value;
+      const fmt = $("filterFormat").value;
+      const st = $("filterStatus").value;
+
+      const list = books.filter((b) => {
+        if (cat && b.category !== cat) return false;
+        if (fmt && b.format !== fmt) return false;
+        if (st && b.status !== st) return false;
+        if (!q) return true;
+        return [b.title, b.author, b.publisher, b.isbn, b.note].some((v) => (v || "").toLowerCase().includes(q));
+      });
+
+      $("bookList").innerHTML = list.map((b) => `
+        <article class="card">
+          <div class="card-top">
+            <img class="cover" src="${b.cover || EMPTY_COVER}" alt="" />
+            <div>
+              <div class="title">${escapeHtml(b.title)}</div>
+              <div class="meta">${escapeHtml([b.author, b.publisher].filter(Boolean).join(" / ") || "未填寫作者")}</div>
+              <div class="meta">${b.isbn ? "ISBN: " + escapeHtml(b.isbn) : "無 ISBN"}</div>
+            </div>
+          </div>
+          <div class="controls">
+            <select onchange="updateField('${b.id}', 'category', this.value)">
+              ${["文學小說","商業理財","科技電腦","心理勵志","生活旅遊","語言學習","其他"].map(o => `<option ${b.category===o?"selected":""}>${o}</option>`).join("")}
+            </select>
+            <select onchange="updateField('${b.id}', 'format', this.value)">
+              ${["實體書","電子書"].map(o => `<option ${b.format===o?"selected":""}>${o}</option>`).join("")}
+            </select>
+            <select onchange="updateField('${b.id}', 'status', this.value)">
+              ${["留存","放棄"].map(o => `<option ${b.status===o?"selected":""}>${o}</option>`).join("")}
+            </select>
+          </div>
+          ${b.note ? `<div class="note">${escapeHtml(b.note)}</div>` : ""}
+          <div class="card-actions">
+            <button class="link-btn" onclick="openEdit('${b.id}')">編輯</button>
+            <button class="link-btn" onclick="deleteBook('${b.id}')">刪除</button>
+          </div>
+        </article>
+      `).join("") || `<p class="meta">尚無符合條件的書籍。</p>`;
+    }
+
+    function escapeHtml(s = "") {
+      return s.replace(/[&<>"']/g, (c) => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+    }
+
+    window.updateField = (id, field, val) => {
+      const item = books.find((b) => b.id === id);
+      if (!item) return;
+      item[field] = val;
+      pushCloud();
+      render();
+    };
+
+    window.deleteBook = (id) => {
+      books = books.filter((b) => b.id !== id);
+      pushCloud();
+      render();
+    };
+
+    function openEdit(id = null, preset = {}) {
+      const item = id ? books.find((b) => b.id === id) : null;
+      $("editTitle").textContent = item ? "編輯書籍" : "新增書籍";
+      $("bookId").value = item?.id || "";
+      $("fTitle").value = item?.title || preset.title || "";
+      $("fAuthor").value = item?.author || preset.author || "";
+      $("fPublisher").value = item?.publisher || preset.publisher || "";
+      $("fIsbn").value = item?.isbn || preset.isbn || "";
+      $("fCategory").value = item?.category || preset.category || "其他";
+      $("fFormat").value = item?.format || "實體書";
+      $("fStatus").value = item?.status || "留存";
+      $("fCover").value = item?.cover || preset.cover || "";
+      $("fNote").value = item?.note || "";
+      $("editDialog").showModal();
+    }
+
+    async function lookupIsbn(isbn) {
+      const clean = (isbn || "").replace(/[^0-9X]/gi, "").toUpperCase();
+      if (!clean) return openEdit(null, {});
+      const info = await fetchBookByIsbn(clean);
+      await stopScanner();
+      $("scanDialog").close();
+      openEdit(null, info);
+    }
+
+    async function stopScanner() {
+      if (scanner) {
+        try { await scanner.stop(); await scanner.clear(); } catch (_) {}
+        scanner = null;
+      }
+    }
+
+    $("btnScan").onclick = async () => {
+      $("manualIsbn").value = "";
+      $("scanDialog").showModal();
+      if (window.Html5Qrcode) {
+        scanner = new Html5Qrcode("reader");
+        scanner.start(
+          { facingMode: "environment" },
+          { fps: 10, qrbox: { width: 240, height: 120 } },
+          (decoded) => lookupIsbn(decoded),
+          () => {}
+        ).catch(() => {});
+      }
+    };
+    $("btnLookupIsbn").onclick = () => lookupIsbn($("manualIsbn").value);
+    $("btnScanToManual").onclick = async () => { await stopScanner(); $("scanDialog").close(); openEdit(null, {}); };
+    $("btnCloseScan").onclick = async () => { await stopScanner(); $("scanDialog").close(); };
+
+    $("btnManual").onclick = () => openEdit(null, {});
+    $("btnCancelEdit").onclick = () => $("editDialog").close();
+
+    $("bookForm").onsubmit = (e) => {
+      e.preventDefault();
+      const id = $("bookId").value || crypto.randomUUID();
+      const record = {
+        id,
+        title: $("fTitle").value.trim(),
+        author: $("fAuthor").value.trim(),
+        publisher: $("fPublisher").value.trim(),
+        isbn: $("fIsbn").value.trim(),
+        category: $("fCategory").value,
+        format: $("fFormat").value,
+        status: $("fStatus").value,
+        cover: $("fCover").value.trim(),
+        note: $("fNote").value.trim()
+      };
+      const idx = books.findIndex((b) => b.id === id);
+      if (idx >= 0) books[idx] = record;
+      else books.unshift(record);
+      pushCloud();
+      render();
+      $("editDialog").close();
+    };
+
+    $("btnSyncConfig").onclick = () => {
+      $("syncUrl").value = syncCfg.url || "";
+      $("syncKey").value = syncCfg.key || "";
+      $("syncDialog").showModal();
+    };
+    $("btnCloseSync").onclick = () => $("syncDialog").close();
+    $("btnSaveSync").onclick = async () => {
+      syncCfg = { url: $("syncUrl").value.trim(), key: $("syncKey").value.trim() };
+      localStorage.setItem(SYNC_KEY, JSON.stringify(syncCfg));
+      $("syncDialog").close();
+      await pullCloud();
+      await pushCloud();
+    };
+
+    $("searchInput").addEventListener("input", () => {
+      render();
+      clearTimeout(lookupTimer);
+      const clean = normalizeIsbn($("searchInput").value);
+      if (!clean) {
+        clearLookup();
+        return;
+      }
+      lookupTimer = setTimeout(() => triggerSearchLookup(false), 450);
+    });
+    $("searchInput").addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        clearTimeout(lookupTimer);
+        triggerSearchLookup(true);
+      }
+    });
+    $("btnSearchLookup").addEventListener("click", () => {
+      clearTimeout(lookupTimer);
+      triggerSearchLookup(true);
+    });
+
+    ["filterCategory", "filterFormat", "filterStatus"].forEach((id) => {
+      $(id).addEventListener("change", render);
+    });
+
+    if (syncCfg.url) $("syncStatus").textContent = "同步模式：已設定雲端端點";
+    render();
+    pullCloud();
+  </script>
+</body>
+</html>
